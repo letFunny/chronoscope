@@ -31,14 +31,14 @@ def plot_timeline(timeline, y_pos: int) -> list[dict]:
         pt.hlines(y_pos_scaled, start_time, end_time, lw=4,
                   colors=cm.tab10(current % 7))  # type: ignore[attr-defined]
         pt.text(start_time, y_pos_scaled, event_label, rotation=45)
-        ret += [{"x": start_time, "y": y_pos_scaled, "eid": current_tick["eid"]}]
+        ret += [{"x": start_time, "y": y_pos_scaled, "eid": current_tick["eid"], "extra": current_tick["extra"]}]
 
     if len(timeline[:]) == 1:
         pt.hlines(y_pos_scaled, timeline[0]["time"], timeline[0]["time"])
 
     pt.text(timeline[-1]["time"], y_pos_scaled,
             timeline[-1]["event"], rotation=45)
-    ret += [{"x": timeline[-1]["time"], "y": y_pos_scaled, "eid": timeline[-1]["eid"]}]
+    ret += [{"x": timeline[-1]["time"], "y": y_pos_scaled, "eid": timeline[-1]["eid"], "extra": timeline[-1]["extra"]}]
     return ret
 
 @dataclass
@@ -61,13 +61,18 @@ class timeline_visitor:
         self.x_max = max(self.x_max, max(times))
 
 class chart_annotation:
-    def __init__(self, fig):
+    hover_data: list[dict]
+
+    def __init__(self, fig, hover_data):
         self.cur_mark = ord('A')
         self.cur = []
         self.ann = []
         self.ann_mode = False
+        self.hover_data = hover_data
+        self.hover_ann = None
         fig.canvas.mpl_connect("key_press_event", self.on_key)
         fig.canvas.mpl_connect("button_press_event", self.on_click)
+        fig.canvas.mpl_connect("motion_notify_event", self.on_hover)
 
     def on_key(self, event):
         if event.key == "escape":
@@ -99,6 +104,27 @@ class chart_annotation:
         self.ann.append(ax.annotate(cursor, xycoords=("data", "axes fraction"),
                                     xy=(x, 0)))
         self.ann_mode = not self.ann_mode
+        event.canvas.draw()
+
+    def on_hover(self, event):
+        x, y, ax = event.xdata, event.ydata, event.inaxes
+        if ax == None:
+            return
+        if self.hover_ann:
+            self.hover_ann.remove()
+            self.hover_ann = None
+
+        xlim, ylim = ax.get_xlim(), ax.get_ylim()
+        width, height = xlim[1] - xlim[0], ylim[1] - ylim[0]
+
+        closest, dist = None, None
+        for point in self.hover_data:
+            pdist = (abs(x - point["x"])/width)**2 + (abs(y - point["y"])/height)**2
+            if dist == None or pdist < dist:
+                dist = pdist
+                closest = point
+
+        self.hover_ann = ax.text(closest["x"], closest["y"], closest["extra"], size="x-large", backgroundcolor="w")
         event.canvas.draw()
 
 def plot(origin: int, figsize=(16, 4), depth_max=50):
@@ -135,7 +161,7 @@ def plot(origin: int, figsize=(16, 4), depth_max=50):
     pt.xlabel("Time")
     pt.autoscale(enable=True, axis="x", tight=True)
     pt.margins(0.1)
-    _ = chart_annotation(fig)
+    _ = chart_annotation(fig, v.ret)
 
     pt.grid(True)
     title = f"Request {utils.unpack(origin)}\n"

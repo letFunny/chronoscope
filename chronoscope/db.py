@@ -27,6 +27,7 @@ class tick(T):
     time = p.IntegerField()
     event = p.TextField()
     type = p.TextField()
+    extra = p.TextField()
 
 class attr(T):
     id = p.IntegerField()
